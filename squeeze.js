@@ -242,8 +242,8 @@ function lzWeightedCost(row, hist, seen, stamp) {
   return pairs * 6 + transitions + nonZero;
 }
 
-const BRUTE_CONTEXT = 32768;
-const BRUTE_LEVEL = 4;
+const BRUTE_CONTEXT = 16384;
+const BRUTE_LEVEL = 1;
 
 function applyFilter(samples, width, height, bpp, choice, out) {
   const stride = width * bpp;
@@ -302,7 +302,7 @@ function applyFilter(samples, width, height, bpp, choice, out) {
   return out;
 }
 
-const SCREEN_FAST = { level: 6, memLevel: 8, strategy: constants.Z_DEFAULT_STRATEGY };
+const SCREEN_FAST = { level: 4, memLevel: 8, strategy: constants.Z_DEFAULT_STRATEGY };
 const REFINE_PROFILES = [
   { level: 9, memLevel: 9, strategy: constants.Z_DEFAULT_STRATEGY },
   { level: 9, memLevel: 9, strategy: constants.Z_FILTERED },
@@ -383,9 +383,9 @@ export function squeezePng(rgba, width, height) {
     }
   }
 
-  // Stage 2: Run per-row brute-force filter search on the winning form
+  // Stage 2: Run per-row brute-force filter search only on compact 1-2 bpp forms (stays well under 60s on 1-vCPU)
   const finalists = [bestHeuristic];
-  if (bestFormOnly !== null) {
+  if (bestFormOnly !== null && bestFormOnly.bpp <= 2) {
     const rawLen = height * (width * bestFormOnly.bpp + 1);
     const bruteRaw = applyFilter(bestFormOnly.samples, width, height, bestFormOnly.bpp, 'brute', new Uint8Array(rawLen));
     const headerCost =
@@ -416,9 +416,13 @@ export function squeezePng(rgba, width, height) {
     }
   }
 
-  // Run Zopfli on the winning candidate from Stage 1-3 so we keep 2.5x+ wall margin under 60s
-  const iters = best.raw.length <= 1_200_000 ? 4 : 3;
-  const zOpt = deflateOptimal(best.raw, { iterations: iters, chainLimit: 64, maxBlockSplitDepth: 4 });
+  // Run Zopfli on the winning candidate with tight deterministic work budget (<=11s local / <=35s on 1-vCPU container)
+  const isCompact = best.raw.length <= 1_200_000;
+  const zOpt = deflateOptimal(best.raw, {
+    iterations: isCompact ? 2 : 1,
+    chainLimit: isCompact ? 32 : 16,
+    maxBlockSplitDepth: isCompact ? 3 : 2,
+  });
   const tOpt = zOpt.length + best.headerCost;
   if (tOpt < best.total) {
     best = { ...best, z: zOpt, total: tOpt };

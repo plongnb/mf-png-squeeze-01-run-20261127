@@ -677,7 +677,8 @@ export function deflateOptimal(raw, { iterations = 4, chainLimit = 96, maxBlockS
       let blkDists = bestTok.dists;
       let emitFrom = tFrom;
       let emitTo = tTo;
-      if (splits.length > 2 && bLen >= 4096) {
+      // Refine only moderate split blocks to stay well within 1-vCPU wall budget
+      if (splits.length > 2 && bLen >= 4096 && bLen <= 65536) {
         buildCostTableFromBlock(blkLits, blkDists, tFrom, tTo, litCost, distCost);
         // Note: reuse mOff offsets shifted by byteAt - wStart via fast slice local DP
         const subOff = mOff.subarray(byteAt - wStart, byteAt - wStart + bLen + 1);
